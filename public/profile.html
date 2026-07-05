@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniSocial — Profile</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="navbar" id="navbar"></div>
+
+<div class="container">
+  <div class="card" id="profileCard">Loading...</div>
+  <div id="postsList"></div>
+</div>
+
+<script src="/js/common.js"></script>
+<script>
+let currentUser = null;
+let profileUser = null;
+const params = new URLSearchParams(window.location.search);
+const profileId = params.get('id');
+
+(async () => {
+  currentUser = await guardPage('profile');
+  if (!currentUser) return;
+  loadProfile();
+})();
+
+async function loadProfile() {
+  try {
+    const { user, posts } = await api('/api/users/' + profileId);
+    profileUser = user;
+    renderProfile(user);
+    renderPosts(posts);
+  } catch (e) {
+    document.getElementById('profileCard').innerHTML = '<div class="empty-state">User not found.</div>';
+  }
+}
+
+function renderProfile(u) {
+  document.getElementById('profileCard').innerHTML = `
+    <div class="profile-header">
+      ${avatarHtml(u)}
+      <div>
+        <div class="profile-name">${escapeHtml(u.username)}</div>
+        <div class="profile-bio">${escapeHtml(u.bio || 'No bio yet.')}</div>
+        <div class="stats-row">
+          <div class="stat"><b>${u.stats.postsCount}</b><span>Posts</span></div>
+          <div class="stat"><b>${u.stats.followers}</b><span>Followers</span></div>
+          <div class="stat"><b>${u.stats.following}</b><span>Following</span></div>
+        </div>
+      </div>
+      <div class="profile-actions">
+        ${u.isMe
+          ? `<button class="btn-outline" onclick="toggleEdit()">Edit Profile</button>`
+          : `<button class="${u.isFollowing ? 'btn-outline' : 'btn-primary'}" style="width:auto;padding:9px 20px" id="followBtn" onclick="toggleFollow()">${u.isFollowing ? 'Unfollow' : 'Follow'}</button>`
+        }
+      </div>
+    </div>
+    ${u.isMe ? `
+    <div class="edit-panel hidden" id="editPanel">
+      <div class="field"><label>Bio</label><textarea id="editBio">${escapeHtml(u.bio || '')}</textarea></div>
+      <div class="field"><label>Avatar Image URL</label><input type="text" id="editAvatar" value="${escapeHtml(u.avatar || '')}" placeholder="https://..."></div>
+      <button class="btn-primary" style="width:auto;padding:9px 20px" onclick="saveProfile()">Save Changes</button>
+    </div>` : ''}
+  `;
+}
+
+function toggleEdit() {
+  document.getElementById('editPanel').classList.toggle('hidden');
+}
+
+async function saveProfile() {
+  const bio = document.getElementById('editBio').value.trim();
+  const avatar = document.getElementById('editAvatar').value.trim();
+  try {
+    await api('/api/users/' + currentUser.id, { method: 'PUT', body: JSON.stringify({ bio, avatar }) });
+    showToast('Profile updated!');
+    loadProfile();
+  } catch (e) { showToast(e.message); }
+}
+
+async function toggleFollow() {
+  try {
+    const endpoint = profileUser.isFollowing ? 'unfollow' : 'follow';
+    await api('/api/' + endpoint + '/' + profileId, { method: 'POST' });
+    loadProfile();
+  } catch (e) { showToast(e.message); }
+}
+
+function renderPosts(posts) {
+  const list = document.getElementById('postsList');
+  if (!posts.length) {
+    list.innerHTML = '<div class="empty-state"><div class="big">📝</div>No posts yet.</div>';
+    return;
+  }
+  list.innerHTML = posts.map(renderPost).join('');
+}
+
+function renderPost(p) {
+  const canDelete = p.userId === currentUser.id || currentUser.role === 'admin';
+  return `
+  <div class="card post" data-post-id="${p.id}">
+    ${avatarHtml(p)}
+    <div class="post-body">
+      <div class="post-head">
+        <div>
+          <span class="post-author">${escapeHtml(p.username)}</span>
+          <div class="post-time">${timeAgo(p.createdAt)}</div>
+        </div>
+        ${canDelete ? `<button class="action-btn delete-btn" onclick="deletePost('${p.id}')">🗑 Delete</button>` : ''}
+      </div>
+      <div class="post-content">${escapeHtml(p.content)}</div>
+      ${p.image ? `<img class="post-image" src="${escapeHtml(p.image)}" onerror="this.style.display='none'">` : ''}
+      <div class="post-actions">
+        <button class="action-btn ${p.likedByMe ? 'liked' : ''}" onclick="toggleLike('${p.id}')">
+          ${p.likedByMe ? '❤️' : '🤍'} <span>${p.likesCount}</span>
+        </button>
+        <button class="action-btn">💬 ${p.comments.length} Comments</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+async function deletePost(id) {
+  if (!confirm('Delete this post?')) return;
+  try {
+    await api('/api/posts/' + id, { method: 'DELETE' });
+    loadProfile();
+  } catch (e) { showToast(e.message); }
+}
+
+async function toggleLike(id) {
+  try {
+    await api('/api/posts/' + id + '/like', { method: 'POST' });
+    loadProfile();
+  } catch (e) { showToast(e.message); }
+}
+</script>
+</body>
+</html>

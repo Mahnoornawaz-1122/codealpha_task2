@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniSocial — Admin Panel</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="navbar" id="navbar"></div>
+
+<div class="wide-container">
+  <h2 style="margin-bottom:16px;">Admin Dashboard</h2>
+
+  <div class="admin-stats" id="statsRow"></div>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tabUsers" onclick="switchTab('users')">Users</button>
+    <button class="tab-btn" id="tabPosts" onclick="switchTab('posts')">Posts</button>
+    <button class="tab-btn" id="tabComments" onclick="switchTab('comments')">Comments</button>
+  </div>
+
+  <div id="adminContent"></div>
+</div>
+
+<script src="/js/common.js"></script>
+<script>
+let currentUser = null;
+let activeTab = 'users';
+
+(async () => {
+  currentUser = await guardPage('admin');
+  if (!currentUser) return;
+  if (currentUser.role !== 'admin') { window.location.href = '/feed.html'; return; }
+  loadStats();
+  loadTab();
+})();
+
+async function loadStats() {
+  const { totalUsers, totalPosts, totalComments, totalFollows } = await api('/api/admin/stats');
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card"><div class="num">${totalUsers}</div><div class="lbl">Total Users</div></div>
+    <div class="stat-card"><div class="num">${totalPosts}</div><div class="lbl">Total Posts</div></div>
+    <div class="stat-card"><div class="num">${totalComments}</div><div class="lbl">Total Comments</div></div>
+    <div class="stat-card"><div class="num">${totalFollows}</div><div class="lbl">Total Follows</div></div>
+  `;
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  ['users', 'posts', 'comments'].forEach(t => {
+    document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('active', t === tab);
+  });
+  loadTab();
+}
+
+async function loadTab() {
+  const content = document.getElementById('adminContent');
+  content.innerHTML = '<div class="empty-state">Loading...</div>';
+  if (activeTab === 'users') return loadUsers();
+  if (activeTab === 'posts') return loadPostsTab();
+  if (activeTab === 'comments') return loadCommentsTab();
+}
+
+async function loadUsers() {
+  const { users } = await api('/api/admin/users');
+  const content = document.getElementById('adminContent');
+  if (!users.length) { content.innerHTML = '<div class="empty-state">No users yet.</div>'; return; }
+  content.innerHTML = `
+    <table>
+      <thead><tr><th>Username</th><th>Email</th><th>Posts</th><th>Followers</th><th>Joined</th><th>Role</th><th></th></tr></thead>
+      <tbody>
+        ${users.map(u => `
+          <tr>
+            <td>${escapeHtml(u.username)}</td>
+            <td>${escapeHtml(u.email)}</td>
+            <td>${u.stats.postsCount}</td>
+            <td>${u.stats.followers}</td>
+            <td>${new Date(u.createdAt).toLocaleDateString()}</td>
+            <td><span class="badge user">user</span></td>
+            <td><button class="icon-btn-del" onclick="deleteUser('${u.id}')">Delete</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+async function deleteUser(id) {
+  if (!confirm('Delete this user and all their content?')) return;
+  try {
+    await api('/api/admin/users/' + id, { method: 'DELETE' });
+    showToast('User deleted');
+    loadUsers();
+    loadStats();
+  } catch (e) { showToast(e.message); }
+}
+
+async function loadPostsTab() {
+  const { posts } = await api('/api/admin/posts');
+  const content = document.getElementById('adminContent');
+  if (!posts.length) { content.innerHTML = '<div class="empty-state">No posts yet.</div>'; return; }
+  content.innerHTML = `
+    <table>
+      <thead><tr><th>Author</th><th>Content</th><th>Likes</th><th>Comments</th><th>Posted</th><th></th></tr></thead>
+      <tbody>
+        ${posts.map(p => `
+          <tr>
+            <td>${escapeHtml(p.username)}</td>
+            <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(p.content)}</td>
+            <td>${p.likesCount}</td>
+            <td>${p.comments.length}</td>
+            <td>${timeAgo(p.createdAt)}</td>
+            <td><button class="icon-btn-del" onclick="deletePostAdmin('${p.id}')">Delete</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+async function deletePostAdmin(id) {
+  if (!confirm('Delete this post?')) return;
+  try {
+    await api('/api/posts/' + id, { method: 'DELETE' });
+    showToast('Post deleted');
+    loadPostsTab();
+    loadStats();
+  } catch (e) { showToast(e.message); }
+}
+
+async function loadCommentsTab() {
+  const { comments } = await api('/api/admin/comments');
+  const content = document.getElementById('adminContent');
+  if (!comments.length) { content.innerHTML = '<div class="empty-state">No comments yet.</div>'; return; }
+  content.innerHTML = `
+    <table>
+      <thead><tr><th>Author</th><th>Comment</th><th>On Post</th><th>Posted</th><th></th></tr></thead>
+      <tbody>
+        ${comments.map(c => `
+          <tr>
+            <td>${escapeHtml(c.username)}</td>
+            <td>${escapeHtml(c.content)}</td>
+            <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-light)">${escapeHtml(c.postContent)}</td>
+            <td>${timeAgo(c.createdAt)}</td>
+            <td><button class="icon-btn-del" onclick="deleteCommentAdmin('${c.id}')">Delete</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+async function deleteCommentAdmin(id) {
+  if (!confirm('Delete this comment?')) return;
+  try {
+    await api('/api/comments/' + id, { method: 'DELETE' });
+    showToast('Comment deleted');
+    loadCommentsTab();
+    loadStats();
+  } catch (e) { showToast(e.message); }
+}
+</script>
+</body>
+</html>

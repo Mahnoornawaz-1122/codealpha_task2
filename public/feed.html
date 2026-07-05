@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniSocial — Feed</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="navbar" id="navbar"></div>
+
+<div class="container">
+
+  <div class="card">
+    <div class="compose">
+      <textarea id="postContent" placeholder="What's on your mind?"></textarea>
+      <input type="text" id="postImage" placeholder="Image URL (optional)">
+      <div class="compose-row">
+        <span style="font-size:12px;color:var(--text-light)">Share it with everyone</span>
+        <button class="btn-primary" style="width:auto;padding:9px 22px" onclick="createPost()">Post</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tabAll" onclick="switchTab('all')">All Posts</button>
+    <button class="tab-btn" id="tabFollowing" onclick="switchTab('following')">Following</button>
+  </div>
+
+  <div id="postsList"></div>
+
+</div>
+
+<script src="/js/common.js"></script>
+<script>
+let currentUser = null;
+let currentScope = 'all';
+
+(async () => {
+  currentUser = await guardPage('feed');
+  if (!currentUser) return;
+  loadPosts();
+})();
+
+function switchTab(scope) {
+  currentScope = scope;
+  document.getElementById('tabAll').classList.toggle('active', scope === 'all');
+  document.getElementById('tabFollowing').classList.toggle('active', scope === 'following');
+  loadPosts();
+}
+
+async function loadPosts() {
+  const list = document.getElementById('postsList');
+  list.innerHTML = '<div class="empty-state">Loading posts...</div>';
+  try {
+    const { posts } = await api('/api/posts?scope=' + currentScope);
+    if (!posts.length) {
+      list.innerHTML = `<div class="empty-state"><div class="big">🪐</div>No posts yet. ${currentScope === 'following' ? 'Follow people to see their posts here!' : 'Be the first to share something!'}</div>`;
+      return;
+    }
+    list.innerHTML = posts.map(renderPost).join('');
+  } catch (e) {
+    list.innerHTML = '<div class="empty-state">Could not load posts.</div>';
+  }
+}
+
+function renderPost(p) {
+  const mine = p.userId === currentUser.id;
+  const canDelete = mine || currentUser.role === 'admin';
+  return `
+  <div class="card post" data-post-id="${p.id}">
+    <a href="/profile.html?id=${p.userId}">${avatarHtml(p)}</a>
+    <div class="post-body">
+      <div class="post-head">
+        <div>
+          <a href="/profile.html?id=${p.userId}" class="post-author">${escapeHtml(p.username)}</a>
+          <div class="post-time">${timeAgo(p.createdAt)}</div>
+        </div>
+        ${canDelete ? `<button class="action-btn delete-btn" onclick="deletePost('${p.id}')">🗑 Delete</button>` : ''}
+      </div>
+      <div class="post-content">${escapeHtml(p.content)}</div>
+      ${p.image ? `<img class="post-image" src="${escapeHtml(p.image)}" onerror="this.style.display='none'">` : ''}
+      <div class="post-actions">
+        <button class="action-btn ${p.likedByMe ? 'liked' : ''}" onclick="toggleLike('${p.id}')">
+          ${p.likedByMe ? '❤️' : '🤍'} <span id="likeCount-${p.id}">${p.likesCount}</span>
+        </button>
+        <button class="action-btn" onclick="toggleComments('${p.id}')">💬 ${p.comments.length} Comments</button>
+      </div>
+      <div class="comments-section hidden" id="comments-${p.id}">
+        <div class="comments-list">
+          ${p.comments.map(c => renderComment(c, p.id)).join('') || '<div style="font-size:12.5px;color:var(--text-light)">No comments yet.</div>'}
+        </div>
+        <div class="comment-form">
+          <input type="text" id="commentInput-${p.id}" placeholder="Write a comment...">
+          <button onclick="submitComment('${p.id}')">Send</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderComment(c, postId) {
+  const canDelete = c.userId === currentUser.id || currentUser.role === 'admin';
+  return `
+  <div class="comment" data-comment-id="${c.id}">
+    ${avatarHtml(c, 'small')}
+    <div class="comment-bubble">
+      <div class="comment-author">${escapeHtml(c.username)} ${canDelete ? `<span style="float:right;cursor:pointer;color:var(--danger);font-size:11px" onclick="deleteComment('${c.id}','${postId}')">remove</span>` : ''}</div>
+      <div class="comment-text">${escapeHtml(c.content)}</div>
+    </div>
+  </div>`;
+}
+
+function toggleComments(postId) {
+  document.getElementById('comments-' + postId).classList.toggle('hidden');
+}
+
+async function createPost() {
+  const content = document.getElementById('postContent').value.trim();
+  const image = document.getElementById('postImage').value.trim();
+  if (!content) return showToast('Write something first!');
+  try {
+    await api('/api/posts', { method: 'POST', body: JSON.stringify({ content, image }) });
+    document.getElementById('postContent').value = '';
+    document.getElementById('postImage').value = '';
+    showToast('Posted!');
+    loadPosts();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+async function deletePost(id) {
+  if (!confirm('Delete this post?')) return;
+  try {
+    await api('/api/posts/' + id, { method: 'DELETE' });
+    loadPosts();
+  } catch (e) { showToast(e.message); }
+}
+
+async function toggleLike(id) {
+  try {
+    const { likesCount, liked } = await api('/api/posts/' + id + '/like', { method: 'POST' });
+    const btn = document.querySelector(`[data-post-id="${id}"] .action-btn`);
+    btn.classList.toggle('liked', liked);
+    btn.innerHTML = `${liked ? '❤️' : '🤍'} <span id="likeCount-${id}">${likesCount}</span>`;
+  } catch (e) { showToast(e.message); }
+}
+
+async function submitComment(postId) {
+  const input = document.getElementById('commentInput-' + postId);
+  const content = input.value.trim();
+  if (!content) return;
+  try {
+    await api('/api/posts/' + postId + '/comment', { method: 'POST', body: JSON.stringify({ content }) });
+    input.value = '';
+    loadPosts();
+  } catch (e) { showToast(e.message); }
+}
+
+async function deleteComment(commentId, postId) {
+  try {
+    await api('/api/comments/' + commentId, { method: 'DELETE' });
+    loadPosts();
+  } catch (e) { showToast(e.message); }
+}
+</script>
+</body>
+</html>

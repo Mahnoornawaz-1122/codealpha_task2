@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniSocial — Login</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="auth-wrap">
+  <div class="auth-card">
+
+    <div id="loginForm">
+      <h1>Welcome back 👋</h1>
+      <div class="sub">Login to continue to MiniSocial</div>
+      <div class="error-msg" id="loginError"></div>
+      <div class="field">
+        <label>Username</label>
+        <input type="text" id="loginUsername" placeholder="your username">
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="loginPassword" placeholder="••••••••">
+      </div>
+      <button class="btn-primary" onclick="doLogin()">Login</button>
+      <div class="toggle-line">Don't have an account? <span onclick="toggleForms()">Sign up</span></div>
+    </div>
+
+    <div id="registerForm" class="hidden">
+      <h1>Create account ✨</h1>
+      <div class="sub">Join MiniSocial in seconds</div>
+      <div class="error-msg" id="registerError"></div>
+      <div class="field">
+        <label>Username</label>
+        <input type="text" id="regUsername" placeholder="choose a username">
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="regEmail" placeholder="you@example.com">
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="regPassword" placeholder="min. 4 characters">
+      </div>
+      <button class="btn-primary" onclick="doRegister()">Sign up</button>
+      <div class="toggle-line">Already have an account? <span onclick="toggleForms()">Login</span></div>
+    </div>
+
+  </div>
+</div>
+
+<script src="/js/common.js"></script>
+<script>
+// If already logged in, skip straight to the right place
+(async () => {
+  try {
+    const { user } = await api('/api/me');
+    if (user) window.location.href = user.role === 'admin' ? '/admin.html' : '/feed.html';
+  } catch (e) {}
+})();
+
+function toggleForms() {
+  document.getElementById('loginForm').classList.toggle('hidden');
+  document.getElementById('registerForm').classList.toggle('hidden');
+}
+
+function setError(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.classList.toggle('show', !!msg);
+}
+
+async function doLogin() {
+  setError('loginError', '');
+  const username = document.getElementById('loginUsername').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  if (!username || !password) return setError('loginError', 'Please fill in both fields');
+  try {
+    const { user } = await api('/api/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+    window.location.href = user.role === 'admin' ? '/admin.html' : '/feed.html';
+  } catch (e) {
+    setError('loginError', e.message);
+  }
+}
+
+async function doRegister() {
+  setError('registerError', '');
+  const username = document.getElementById('regUsername').value.trim();
+  const email = document.getElementById('regEmail').value.trim();
+  const password = document.getElementById('regPassword').value;
+  if (!username || !email || !password) return setError('registerError', 'Please fill in all fields');
+  try {
+    await api('/api/register', { method: 'POST', body: JSON.stringify({ username, email, password }) });
+    window.location.href = '/feed.html';
+  } catch (e) {
+    setError('registerError', e.message);
+  }
+}
+
+// Enter key submits
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (!document.getElementById('registerForm').classList.contains('hidden')) doRegister();
+  else doLogin();
+});
+</script>
+</body>
+</html>

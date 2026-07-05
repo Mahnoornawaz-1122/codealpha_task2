@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniSocial — People</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="navbar" id="navbar"></div>
+
+<div class="container">
+  <div class="card">
+    <input type="text" id="searchBox" placeholder="Search people by username..." oninput="loadPeople()">
+  </div>
+  <div id="peopleList"></div>
+</div>
+
+<script src="/js/common.js"></script>
+<script>
+let currentUser = null;
+
+(async () => {
+  currentUser = await guardPage('people');
+  if (!currentUser) return;
+  loadPeople();
+})();
+
+async function loadPeople() {
+  const q = document.getElementById('searchBox').value.trim();
+  const list = document.getElementById('peopleList');
+  try {
+    const { users } = await api('/api/users?q=' + encodeURIComponent(q));
+    const others = users.filter(u => u.id !== currentUser.id);
+    if (!others.length) {
+      list.innerHTML = '<div class="empty-state"><div class="big">🔍</div>No people found.</div>';
+      return;
+    }
+    list.innerHTML = others.map(renderUserRow).join('');
+  } catch (e) {
+    list.innerHTML = '<div class="empty-state">Could not load people.</div>';
+  }
+}
+
+function renderUserRow(u) {
+  return `
+  <div class="user-row" data-user-id="${u.id}">
+    <a href="/profile.html?id=${u.id}">${avatarHtml(u)}</a>
+    <div class="grow">
+      <a href="/profile.html?id=${u.id}" class="uname">${escapeHtml(u.username)}</a>
+      <div class="umeta">${u.stats.followers} followers · ${u.stats.postsCount} posts</div>
+    </div>
+    <button class="btn-outline follow-btn" onclick="quickFollow('${u.id}', this)">View Profile</button>
+  </div>`;
+}
+
+function quickFollow(id) {
+  window.location.href = '/profile.html?id=' + id;
+}
+</script>
+</body>
+</html>
